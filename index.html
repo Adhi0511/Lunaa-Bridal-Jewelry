@@ -29,6 +29,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td{padding:6px 2px;bord
 <div class="row tabs"><button id="tBill" class="on">New bill</button><button id="tExp">Expenses</button><button id="tDay">Reports</button><button id="tMoney">Balance</button></div>
 
 <div id="bill">
+<section><h3>Sale date</h3><input id="sDate" type="date"></section>
 <section><h3>Products</h3>
 <div class="row"><input id="newName" placeholder="New product name"><button id="addName">Add new</button></div>
 <div id="lines"></div>
@@ -52,6 +53,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td{padding:6px 2px;bord
 </div>
 
 <div id="exp" hidden>
+<section><h3>Expense date</h3><input id="xDate" type="date"></section>
 <section><h3>Expenses</h3>
 <div class="row"><input id="xName" placeholder="New expense name"><button id="xAdd">Add new</button></div>
 <div id="xLines"></div><button id="xLine">+ Add another line</button>
@@ -69,18 +71,21 @@ table{width:100%;border-collapse:collapse;font-size:14px}td{padding:6px 2px;bord
 <section><h3>Opening balance (before your first entry)</h3>
 <div class="row"><input id="oc" type="number" placeholder="Cash ₹"><input id="ob" type="number" placeholder="Bank ₹"><button id="oSave">Save</button></div></section>
 <section><h3>Cash deposit or withdrawal</h3>
-<div class="row"><select id="tType"><option value="1">Cash to bank</option><option value="-1">Bank to cash</option></select><input id="tAmt" type="number" min="0" placeholder="₹"><button id="tSave">Add</button></div><table id="tList"></table></section>
+<input id="tDate" type="date" aria-label="Date"><div class="row"><select id="tType"><option value="1">Cash to bank</option><option value="-1">Bank to cash</option></select><input id="tAmt" type="number" min="0" placeholder="₹"><button id="tSave">Add</button></div><table id="tList"></table></section>
 <section><h3>Reconciliation</h3>
 <p>Count your cash by notes, or type the total.</p><div class="notes" id="cNotes"></div>
 <div class="row"><input id="ac" type="number" placeholder="Actual cash ₹"><input id="ab" type="number" placeholder="Actual bank ₹"></div>
 <div class="row"><input id="rNote" placeholder="Notes (optional)"></div>
 <button class="save" id="rSave">Check and save</button><p id="rMsg" role="status"></p><table id="rList"></table></section>
 <section><h3>Full backup</h3><button id="bk">Download full backup</button>
+<p>Auto download backup:</p><select id="auto"><option value="day">On the first save of each day</option><option value="all">After every save</option><option value="off">Off</option></select>
+<p><b>Add the other phone's entries (keeps yours):</b></p><input id="mg" type="file" accept=".json,application/json">
 <p>Restore from a backup file (replaces everything here):</p><input id="rs" type="file" accept=".json,application/json"></section>
 </div>
 
 <div id="day" hidden>
 <section><div class="row"><select id="period"><option value="day">Daily</option><option value="all">All entries</option><option value="week">Weekly (Mon–Sun)</option></select><input id="date" type="date"></div><div id="sum"></div></section>
+<section><h3>Insights</h3><div id="ins"></div></section>
 <section><h3>Sales bills</h3><table id="list"></table></section>
 <section><h3>Expenses</h3><table id="xList"></table></section>
 <div class="row"><button id="csvP">Download this report</button><button id="csv">Backup sales + expenses</button></div>
@@ -161,10 +166,10 @@ $('save').onclick=()=>{
  if(p.bal<0)return fail('Cash collected is less than the cash amount due.');
  const change=p.counted?breakup(p.bal):{};
  const old=sales.find(s=>s.id===editId), before=sales.slice();
- const rec={id:old?old.id:Date.now(),date:old?old.date:today(),time:old?old.time:new Date().toLocaleTimeString('en-IN'),note:$('note').value.trim(),items,total:p.t,mode,cash:p.cash,upi:p.upi,got:p.cash?p.got:0,bal:p.cash?p.bal:0,inn:p.cash?p.inn:{},out:p.cash?change:{}};
+ const rec={id:old?old.id:Date.now(),date:dateOf('sDate'),time:old?old.time:new Date().toLocaleTimeString('en-IN'),u:Date.now(),note:$('note').value.trim(),items,total:p.t,mode,cash:p.cash,upi:p.upi,got:p.cash?p.got:0,bal:p.cash?p.bal:0,inn:p.cash?p.inn:{},out:p.cash?change:{}};
  if(old)sales[sales.indexOf(old)]=rec;else sales.push(rec);
  if(!store('lunaa_sales',sales)){sales=before;return}
- resetSale();
+ resetSale();autoBackup();
  fail(`Saved ₹${p.t}.`+(p.cash&&p.bal?` Give back ₹${p.bal}: ${show(breakup(p.bal))}`:''));
 };
 
@@ -187,19 +192,26 @@ function report(){
  e.forEach(s=>{const x=row(s.date);x[3]=r(x[3]+s.total)});
  const wk=$('period').value==='week'?`<p>${from} to ${to}</p><table><tr><td>Date</td><td>Cash</td><td>UPI</td><td>Sales</td><td>Expense</td></tr>${Object.keys(days).sort().map(d=>`<tr><td>${d}</td>${days[d].map(v=>`<td>₹${v}</td>`).join('')}</tr>`).join('')}</table>`:'';
  $('sum').innerHTML=`<div class="big">Sales ₹${sum('total')}</div><p>Cash ₹${sum('cash')}<br>UPI ₹${sum('upi')}<br>Bills: ${a.length}</p><p><b>Expenses ₹${ex('total')}</b> (cash ₹${ex('cash')}, UPI ₹${ex('upi')})<br><b>Sales minus expenses ₹${r(sum('total')-ex('total'))}</b><br>Cash sales minus cash expenses ₹${r(sum('cash')-ex('cash'))}</p><p>Net note change (only bills where notes were counted): ${n||'none'}</p>`+wk;
-  const rows=(list,text,empty)=>list.slice().reverse().map(s=>`<tr><td>${s.date} ${s.time}<br>${esc(text(s))}${s.note?`<br><i>${esc(s.note)}</i>`:''}</td><td>₹${s.total}<br>${s.mode}${s.mode==='Split'?`<br>C ${s.cash} / U ${s.upi}`:''}</td><td><button data-edit="${s.id}">Edit</button> <button data-del="${s.id}">Delete</button></td></tr>`).join('')||`<tr><td>${empty}</td></tr>`;
+ 
+ const top={};a.forEach(s=>s.items.forEach(i=>{const x=top[i.name]||(top[i.name]=[0,0]);x[0]+=i.qty;x[1]=r(x[1]+i.qty*i.price)}));
+ const best=Object.entries(top).sort((x,y)=>y[1][0]-x[1][0]||y[1][1]-x[1][1]).slice(0,5);
+ const end=new Date((($('period').value!=='all'&&$('date').value)||today())+'T12:00');
+ const dayTotal=n=>{const d=new Date(end);d.setDate(d.getDate()-n);const k=d.toLocaleDateString('en-CA');return[k,r(sales.filter(s=>s.date===k).reduce((v,s)=>v+s.total,0))]};
+ let cmp='';for(let n=0;n<7;n++){const[k,v]=dayTotal(n),p=dayTotal(n+1)[1],c=r(v-p);cmp+=`<tr><td>${k}</td><td>₹${v}</td><td>${c>0?'▲ ₹'+c:c<0?'▼ ₹'+-c:'same'}${p&&c?` (${Math.round(c/p*100)}%)`:''}</td></tr>`}
+ $('ins').innerHTML=`<p><b>Most selling (selected period)</b></p><table>${best.map(([n,[q,v]],i)=>`<tr><td>${i+1}. ${esc(n)}</td><td>${q} sold</td><td>₹${v}</td></tr>`).join('')||'<tr><td>No sales yet.</td></tr>'}</table><p><b>Daily sales against the day before</b></p><table>${cmp}</table>`;
+ const rows=(list,text,empty)=>list.slice().sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id).map(s=>`<tr><td>${s.date} ${s.time}<br>${esc(text(s))}${s.note?`<br><i>${esc(s.note)}</i>`:''}</td><td>₹${s.total}<br>${s.mode}${s.mode==='Split'?`<br>C ${s.cash} / U ${s.upi}`:''}</td><td><button data-edit="${s.id}">Edit</button> <button data-del="${s.id}">Delete</button></td></tr>`).join('')||`<tr><td>${empty}</td></tr>`;
  $('list').innerHTML=rows(a,desc,'No bills in this period.');
  $('xList').innerHTML=rows(e,xDesc,'No expenses in this period.');
 }
 const xDesc=s=>s.items.map(i=>`${i.name} ₹${i.amt}`).join('; ');
 const pickedX=()=>{const[f,t]=range();return expenses.filter(s=>s.date>=f&&s.date<=t)};
-function resetSale(){editId=0;$('lines').innerHTML='';addLine();setMode('');$('note').value='';$('msg').textContent='';$('save').textContent='Save sale';$('cancel').hidden=true}
+function resetSale(){if(editId)setDate('sDate',today());editId=0;$('lines').innerHTML='';addLine();setMode('');$('note').value='';$('msg').textContent='';label();$('cancel').hidden=true}
 function editSale(x){
  resetSale();editId=x.id;$('lines').innerHTML='';
  x.items.forEach(i=>{addLine(i.name);const f=$('lines').lastChild.querySelectorAll('input');f[0].value=i.qty;f[1].value=i.price});
  setMode(x.mode);if(x.mode==='Split')$('upiAmt').value=x.upi;
  if(x.cash){if(Object.keys(x.inn).length)noteInputs.forEach(i=>i.value=x.inn[i.dataset.d]||'');else if(x.got>x.cash)$('got').value=x.got}
- $('note').value=x.note||'';$('save').textContent='Update sale';$('cancel').hidden=false;calc();tab('bill');
+ $('note').value=x.note||'';setDate('sDate',x.date);label();$('cancel').hidden=false;calc();tab('bill');
 }
 $('cancel').onclick=resetSale;
 
@@ -222,7 +234,7 @@ $('xAdd').onclick=()=>{
  if(!s){xAddLine();s=$('xLines').lastChild.querySelector('select')}
  s.value=n;$('xName').value='';
 };
-function resetExp(){xEdit=0;$('xLines').innerHTML='';xAddLine();$('xMode').value=$('xUpi').value=$('xNote').value=$('xMsg').textContent='';$('xSave').textContent='Save expense';$('xCancel').hidden=true;xCalc()}
+function resetExp(){if(xEdit)setDate('xDate',today());xEdit=0;$('xLines').innerHTML='';xAddLine();$('xMode').value=$('xUpi').value=$('xNote').value=$('xMsg').textContent='';label();$('xCancel').hidden=true;xCalc()}
 $('xCancel').onclick=resetExp;
 $('xSave').onclick=()=>{
  const items=xItems().filter(i=>i.name||i.amt), t=r(items.reduce((a,i)=>a+i.amt,0)), m=$('xMode').value, fail=x=>{$('xMsg').textContent=x};
@@ -231,22 +243,22 @@ $('xSave').onclick=()=>{
  const upi=m==='UPI'?t:m==='Split'?num($('xUpi').value):0;
  if(m==='Split'&&!(upi>0&&upi<t))return fail('For split, UPI amount must be more than 0 and less than the total.');
  const old=expenses.find(s=>s.id===xEdit), before=expenses.slice();
- const rec={id:old?old.id:Date.now(),date:old?old.date:today(),time:old?old.time:new Date().toLocaleTimeString('en-IN'),items,total:t,mode:m,upi,cash:r(t-upi),note:$('xNote').value.trim()};
+ const rec={id:old?old.id:Date.now(),date:dateOf('xDate'),time:old?old.time:new Date().toLocaleTimeString('en-IN'),items,total:t,mode:m,upi,cash:r(t-upi),note:$('xNote').value.trim(),u:Date.now()};
  if(old)expenses[expenses.indexOf(old)]=rec;else expenses.push(rec);
  if(!store('lunaa_expenses',expenses)){expenses=before;return}
- resetExp();fail(`Saved expense ₹${t}.`);
+ resetExp();autoBackup();fail(`Saved expense ₹${t}.`);
 };
 function editExp(x){
  resetExp();xEdit=x.id;$('xLines').innerHTML='';x.items.forEach(i=>xAddLine(i.name,i.amt));
- $('xMode').value=x.mode;if(x.mode==='Split')$('xUpi').value=x.upi;$('xNote').value=x.note||'';
- $('xSave').textContent='Update expense';$('xCancel').hidden=false;xCalc();tab('exp');
+ $('xMode').value=x.mode;if(x.mode==='Split')$('xUpi').value=x.upi;$('xNote').value=x.note||'';setDate('xDate',x.date);
+ label();$('xCancel').hidden=false;xCalc();tab('exp');
 }
 $('list').onclick=ev=>{const{edit,del}=ev.target.dataset;
  if(edit)editSale(sales.find(s=>s.id===+edit));
- if(del&&confirm('Delete this bill?')){sales=sales.filter(s=>s.id!==+del);store('lunaa_sales',sales);if(editId===+del)resetSale();report()}};
+ if(del&&confirm('Delete this bill?')){sales=sales.filter(s=>s.id!==+del);tomb(del);store('lunaa_sales',sales);if(editId===+del)resetSale();report()}};
 $('xList').onclick=ev=>{const{edit,del}=ev.target.dataset;
  if(edit)editExp(expenses.find(s=>s.id===+edit));
- if(del&&confirm('Delete this expense?')){expenses=expenses.filter(s=>s.id!==+del);store('lunaa_expenses',expenses);if(xEdit===+del)resetExp();report()}};
+ if(del&&confirm('Delete this expense?')){expenses=expenses.filter(s=>s.id!==+del);tomb(del);store('lunaa_expenses',expenses);if(xEdit===+del)resetExp();report()}};
 function tab(n){for(const[id,btn]of[['bill','tBill'],['exp','tExp'],['day','tDay'],['money','tMoney']]){$(id).hidden=id!==n;$(btn).classList.toggle('on',id===n)}if(n==='day')report();if(n==='money')money()}
 $('tBill').onclick=()=>tab('bill');$('tExp').onclick=()=>tab('exp');$('tDay').onclick=()=>{$('date').value=today();tab('day')};
 $('date').onchange=report;$('period').onchange=report;
@@ -275,8 +287,8 @@ function money(){
  $('rList').innerHTML=M.rec.slice().reverse().map(x=>`<tr><td>${x.date} ${x.time}<br>Cash: app ₹${x.c}, actual ₹${x.ac}. <b>${diff(r(x.ac-x.c))}</b><br>Bank: app ₹${x.b}, actual ₹${x.ab}. <b>${diff(r(x.ab-x.b))}</b>${x.note?`<br><i>${esc(x.note)}</i>`:''}</td><td><button data-r="${x.id}">Delete</button></td></tr>`).join('');
 }
 $('tMoney').onclick=()=>tab('money');
-$('oSave').onclick=()=>{M.oc=r(+$('oc').value||0);M.ob=r(+$('ob').value||0);keep();money()};
-$('tSave').onclick=()=>{const a=num($('tAmt').value);if(!a)return;M.tr.push({id:Date.now(),date:today(),amt:a*+$('tType').value});keep();$('tAmt').value='';money()};
+$('oSave').onclick=()=>{M.ou=Date.now();M.oc=r(+$('oc').value||0);M.ob=r(+$('ob').value||0);keep();money()};
+$('tSave').onclick=()=>{const a=num($('tAmt').value);if(!a)return;M.tr.push({id:Date.now(),date:dateOf('tDate'),amt:a*+$('tType').value});keep();$('tAmt').value='';money()};
 $('cNotes').innerHTML=D.map(d=>`<label>₹${d}<input type="number" min="0" inputmode="numeric" data-c="${d}"></label>`).join('');
 $('cNotes').oninput=()=>{const i=[...document.querySelectorAll('[data-c]')];$('ac').value=i.some(x=>x.value)?i.reduce((a,x)=>a+x.dataset.c*Math.floor(num(x.value)),0):''};
 $('rSave').onclick=()=>{
@@ -287,14 +299,9 @@ $('rSave').onclick=()=>{
  $('ac').value=$('ab').value=$('rNote').value='';document.querySelectorAll('[data-c]').forEach(i=>i.value='');money();
 };
 $('money').addEventListener('click',e=>{const{t,r:id}=e.target.dataset;
- if((t||id)&&confirm('Delete this entry?')){if(t)M.tr=M.tr.filter(x=>x.id!==+t);else M.rec=M.rec.filter(x=>x.id!==+id);keep();money()}});
+ if((t||id)&&confirm('Delete this entry?')){tomb(t||id);if(t)M.tr=M.tr.filter(x=>x.id!==+t);else M.rec=M.rec.filter(x=>x.id!==+id);keep();money()}});
 
 const KEYS=['lunaa_products','lunaa_sales','lunaa_expenses','lunaa_expnames','lunaa_money'];
-$('bk').onclick=()=>{
- const data={app:'lunaa'};KEYS.forEach(k=>data[k]=localStorage.getItem(k));
- const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
- a.download=`Lunaa_backup_${today()}.json`;a.click();
-};
 $('rs').onchange=async e=>{
  try{const d=JSON.parse(await e.target.files[0].text());
   if(d.app!=='lunaa')throw 0;
@@ -303,4 +310,37 @@ $('rs').onchange=async e=>{
  }catch(x){alert('This is not a Lunaa backup file.')}
  e.target.value='';
 };
-</script><script>if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js");if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();</script></body></html>
+
+function setDate(id,v){$(id).value=v;$(id).dataset.old=v===today()?'':'1';label()}
+function dateOf(id){return($(id).dataset.old&&$(id).value)||today()}
+function label(){for(const[d,b,w,e]of[['sDate','save','sale',editId],['xDate','xSave','expense',xEdit]])$(b).textContent=(e?'Update ':'Save ')+w+($(d).dataset.old?' for '+$(d).value:'')}
+['sDate','xDate','tDate'].forEach(id=>{$(id).max=today();setDate(id,today());$(id).onchange=()=>setDate(id,$(id).value||today())});
+
+function tomb(id){(M.del||(M.del={}))[id]=Date.now();keep()}
+function backup(){
+ const data={app:'lunaa'};KEYS.forEach(k=>data[k]=localStorage.getItem(k));
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
+ a.download=`Lunaa_backup_${today()}_${new Date().toTimeString().slice(0,5).replace(':','')}.json`;a.click();
+}
+$('bk').onclick=backup;
+$('auto').value=localStorage.getItem('lunaa_auto')||'day';
+$('auto').onchange=()=>localStorage.setItem('lunaa_auto',$('auto').value);
+function autoBackup(){
+ const m=$('auto').value;if(m==='off'||(m==='day'&&localStorage.getItem('lunaa_autoday')===today()))return;
+ localStorage.setItem('lunaa_autoday',today());backup();
+}
+$('mg').onchange=async e=>{
+ try{
+  const d=JSON.parse(await e.target.files[0].text());if(d.app!=='lunaa')throw 0;
+  const get=(k,f)=>d[k]?JSON.parse(d[k]):f, o=get('lunaa_money',{}), del={...o.del,...M.del};
+  let added=0;
+  const merge=(mine,theirs)=>{const m=new Map(mine.map(x=>[x.id,x]));(theirs||[]).forEach(x=>{const y=m.get(x.id);if(!y){if(!del[x.id])added++;m.set(x.id,x)}else if((x.u||0)>(y.u||0))m.set(x.id,x)});return[...m.values()].filter(x=>!del[x.id]).sort((a,b)=>a.id-b.id)};
+  const names_=(a,b)=>[...new Map([...b,...a].map(n=>[n.toLowerCase(),n])).values()].sort((x,y)=>x.localeCompare(y));
+  const S=merge(sales,get('lunaa_sales',[])), E=merge(expenses,get('lunaa_expenses',[]));
+  const newer=(o.ou||0)>(M.ou||0), money_={oc:newer?o.oc:M.oc,ob:newer?o.ob:M.ob,ou:newer?o.ou:M.ou,tr:merge(M.tr,o.tr),rec:merge(M.rec,o.rec),del};
+  if(store('lunaa_sales',S)&&store('lunaa_expenses',E)&&store('lunaa_money',money_)&&store('lunaa_products',names_(products,get('lunaa_products',[])))&&store('lunaa_expnames',names_(names,get('lunaa_expnames',[])))){alert(`Done. ${added} new entries added.`);location.reload()}
+ }catch(x){alert('This is not a Lunaa backup file.')}
+ e.target.value='';
+};
+</script>
+<script>if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js");if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();</script></body></html>
