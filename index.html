@@ -517,7 +517,7 @@ function makePdf(s){
  text(`Payment: ${s.mode}${s.mode==='Split'?` (Cash ₹${s.cash}, UPI ₹${s.upi})`:''}`,80,y);y+=42;
  if(s.cash)text(`Cash received ₹${s.got}   Balance returned ₹${s.bal}`,80,y);y+=55;
  if(cut){box(80,y,W-160,90,'#fbf3dd');text(`You saved Rs.${r(cut)}/- on this purchase`,W/2,y+58,36,'center',M1,'bold')}
- text('For Lunaa Bridal Jewelry',W-80,H-210,28,'right');text('Authorised signatory',W-80,H-130,24,'right','#777');
+ text('This is a system-generated invoice. No signature required.',W/2,H-130,24,'center','#777');
  box(80,H-95,W-160,2,G);text('Thank you for shopping with us!',W/2,H-45,32,'center',G);
  const jpg=atob(c.toDataURL('image/jpeg',.92).split(',')[1]), body='q 595 0 0 '+Math.round(H*595/W)+' 0 0 cm /I Do Q';
  const objs=['<</Type/Catalog/Pages 2 0 R>>','<</Type/Pages/Kids[3 0 R]/Count 1>>',`<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 ${Math.round(H*595/W)}]/Resources<</XObject<</I 4 0 R>>>>/Contents 5 0 R>>`,`<</Type/XObject/Subtype/Image/Width ${W}/Height ${H}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${jpg.length}>>stream\n${jpg}\nendstream`,`<</Length ${body.length}>>stream\n${body}\nendstream`];
