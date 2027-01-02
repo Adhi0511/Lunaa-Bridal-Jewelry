@@ -167,6 +167,40 @@ function pay(){
  const got=counted||num($('got').value)||cash;
  return{t,upi,cash,got,inn,counted,bal:r(got-cash)};
 }
+let pick=0;
+function stock(){
+ const base=M.rec.filter(x=>x.notes&&Object.keys(x.notes).length).sort((a,b)=>b.id-a.id)[0];if(!base)return null;
+ const n={...base.notes};
+ [...sales,...expenses].filter(x=>x.id>base.id&&x.id!==editId).forEach(x=>{for(const d in x.inn)n[d]=(n[d]||0)+x.inn[d];for(const d in x.out)n[d]=(n[d]||0)-x.out[d]});
+ return n;
+}
+function options_(amt,have){
+ const found=[];let steps=0;
+ (function go(i,left,use,count){
+  if(!left){found.push({use:{...use},count});return}
+  if(i>=D.length||steps++>40000||found.length>=300)return;
+  const d=D[i];
+  for(let k=Math.min(Math.floor(left/d),have[d]||0);k>=0;k--){if(k)use[d]=k;go(i+1,left-k*d,use,count+k);delete use[d]}
+ })(0,amt,{},0);
+ return found.sort((a,b)=>a.count-b.count).slice(0,3).map(x=>x.use);
+}
+function plan(p,whole){
+ const st=stock();if(!st)return{st,list:[]};
+ const have={};D.forEach(d=>have[d]=Math.max(0,st[d]||0)+(p.inn[d]||0));
+ return{st,have,list:options_(whole,have)};
+}
+const chosen=(p,whole)=>{const l=plan(p,whole).list;return l[pick]||l[0]||breakup(whole)};
+function changeHtml(p,whole){
+ const{st,have,list}=plan(p,whole);
+ if(!st)return`<p>${show(breakup(whole))}</p><p><small>Count your notes once in Balance to get suggestions from your cash in hand.</small></p>`;
+ const inHand=D.filter(d=>have[d]).map(d=>`₹${d} × ${have[d]}`).join(', ')||'none';
+ const note=p.counted?'':'<p><small>Count the notes the customer gave, so your cash in hand stays correct.</small></p>';
+ if(!list.length)return`<p><b>You cannot make ₹${whole} exactly with your notes.</b> Ask for smaller cash, take part by UPI (Split), or get change. Usual breakup: ${show(breakup(whole))}</p><p><small>In hand: ${inHand}</small></p>`+note;
+ if(!list[pick])pick=0;
+ return'<p>Give these notes (tap the one you used):</p>'+list.map((o,i)=>`<button data-pick="${i}" class="${i===pick?'on':''}" style="display:block;width:100%;margin-bottom:5px;text-align:left">${i===0?'Best: ':'Or: '}${show(o)}</button>`).join('')+`<p><small>In hand${p.counted?' including this payment':''}: ${inHand}</small></p>`+note;
+}
+$('balance').onclick=e=>{const b=e.target.closest('[data-pick]');if(b){pick=+b.dataset.pick;calc()}};
+$('bill').addEventListener('input',()=>pick=0,true);
 function calc(){
  hint();
  const p=pay();$('total').textContent=p.t;$('bill').classList.toggle('don',$('dOn').checked);$('saved').textContent=saved()?`Customer saves ₹${saved()}`:'';
@@ -175,7 +209,7 @@ function calc(){
  let h='';
  if(p.cash>0&&p.bal<0)h=`<div class="big">Short by ₹${-p.bal}</div>`;
  else if(p.cash>0){const whole=Math.floor(p.bal),paise=r(p.bal-whole);
-  h=`<div class="big">Give back ₹${p.bal}</div>`+(whole?`<p>${show(breakup(whole))}</p>`:'')+(paise?`<p>Plus ₹${paise} in paise.</p>`:'')}
+  h=`<div class="big">Give back ₹${p.bal}</div>`+(whole?changeHtml(p,whole):'')+(paise?`<p>Plus ₹${paise} in paise.</p>`:'')}
  $('balance').innerHTML=h;
 }
 function setMode(m){
@@ -204,13 +238,13 @@ $('save').onclick=()=>{
  if(!mode)return fail('Choose Cash, UPI or Split.');
  if(mode==='Split'&&!(p.upi>0&&p.upi<p.t))return fail('For split, UPI amount must be more than 0 and less than the total.');
  if(p.bal<0)return fail('Cash collected is less than the cash amount due.');
- const change=p.counted?breakup(p.bal):{};
+ const give=p.cash&&p.bal>=1?chosen(p,Math.floor(p.bal)):{}, change=p.counted?give:{};
  const old=sales.find(s=>s.id===editId), before=sales.slice();
  const rec={id:old?old.id:Date.now(),date:dateOf('sDate'),time:old?old.time:new Date().toLocaleTimeString('en-IN'),u:Date.now(),note:$('note').value.trim(),by:old?old.by:seller(),cn:$('cn').value.trim(),cp:$('cp').value.trim(),items,total:p.t,bd:billOff(),bdv:num($('bdv').value),bdt:$('bdt').textContent,mode,cash:p.cash,upi:p.upi,got:p.cash?p.got:0,bal:p.cash?p.bal:0,inn:p.cash?p.inn:{},out:p.cash?change:{}};
  if(old)sales[sales.indexOf(old)]=rec;else sales.push(rec);
  if(!store('lunaa_sales',sales)){sales=before;return}
  resetSale();autoBackup();quick();if(old)tab('tx');lastBill=rec;$('waLast').hidden=false;
- fail(`Saved ₹${p.t}.`+(p.cash&&p.bal?` Give back ₹${p.bal}: ${show(breakup(p.bal))}`:''));
+ fail(`Saved ₹${p.t}.`+(p.cash&&p.bal?` Give back ₹${p.bal}: ${show(give)}`:''));
 };
 
 const desc=s=>s.items.map(i=>`${i.name} ${i.qty}×₹${i.price}${i.off?` (less ₹${i.off})`:''}`).join('; ')+(s.bd?`; bill discount ₹${s.bd}`:'');
@@ -247,7 +281,7 @@ function report(){
 }
 const xDesc=s=>s.items.map(i=>`${i.name} ₹${i.amt}`).join('; ');
 const pickedX=()=>{const[f,t]=range();return expenses.filter(s=>s.date>=f&&s.date<=t)};
-function resetSale(){if(editId)setDate('sDate',today());editId=0;$('lines').innerHTML='';addLine();setMode('');$('dOn').checked=false;$('bdv').value='';$('bdt').textContent='₹';$('note').value=$('cn').value=$('cp').value='';$('msg').textContent='';label();$('cancel').hidden=true}
+function resetSale(){pick=0;if(editId)setDate('sDate',today());editId=0;$('lines').innerHTML='';addLine();setMode('');$('dOn').checked=false;$('bdv').value='';$('bdt').textContent='₹';$('note').value=$('cn').value=$('cp').value='';$('msg').textContent='';label();$('cancel').hidden=true}
 function editSale(x){
  if(x.bk)return alert('This is a booking payment. To change it, delete it here and add it again in Bookings.');
  resetSale();editId=x.id;$('lines').innerHTML='';
