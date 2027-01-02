@@ -27,7 +27,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td{padding:6px 2px;bord
 .tx{display:flex;flex-wrap:wrap;gap:4px 8px;padding:10px 0;border-bottom:1px solid var(--line)}.tx>div{flex:1;min-width:0;overflow-wrap:anywhere}.tx>b{white-space:nowrap;text-align:right}.tx>span{width:100%;display:flex;gap:6px;justify-content:flex-end}.tx button{padding:5px 12px;font-size:14px}.dh{margin-top:12px;padding:8px;border-left:4px solid var(--gold);font-weight:700}
 .disc{display:none;gap:2px}.don .disc{display:flex}.don .line{grid-template-columns:1fr 40px 66px 94px 30px}.don .line input,.don .line select,.line>button{padding:8px 3px}.disc button{padding:8px;flex:none}#bdBox{display:none}.don #bdBox{display:flex}
 </style></head><body>
-<div id="lock" hidden style="position:fixed;inset:0;background:var(--bg);z-index:9;padding:80px 30px;text-align:center"><h3>Enter PIN</h3><input id="pin" type="password" inputmode="numeric" maxlength="6"><p id="pinMsg"></p></div>
+<div id="lock" hidden style="position:fixed;inset:0;background:var(--bg);z-index:9;padding:80px 30px;text-align:center"><h3>Enter PIN</h3><input id="pin" type="password" inputmode="numeric" maxlength="6"><p id="pinMsg"></p><button id="bioUnlock" hidden>Unlock with fingerprint</button></div>
 <header>Lunaa Bridal Jewelry</header>
 <main>
 <div class="row tabs" id="nav"><button id="tBill" class="on">New bill</button><button id="tExp">Expenses</button><button id="tDay">Reports</button><button id="tMoney">Balance</button><button id="tBook">Bookings</button><button id="tTx">Transactions</button><button id="tSet">Settings</button></div>
@@ -108,7 +108,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td{padding:6px 2px;bord
 
 <div id="set" hidden>
 <section><h3>Seller on this phone</h3><input id="who" placeholder="Your name"></section>
-<section><h3>PIN lock</h3><div class="row"><input id="newPin" type="password" inputmode="numeric" maxlength="6" placeholder="4 to 6 digits"><button id="pinSave">Set PIN</button></div><button id="pinOff">Remove PIN</button></section>
+<section><h3>PIN lock</h3><div class="row"><input id="newPin" type="password" inputmode="numeric" maxlength="6" placeholder="4 to 6 digits"><button id="pinSave">Set PIN</button></div><button id="pinOff">Remove PIN</button> <button id="bioOn">Turn on fingerprint</button></section>
 <section><h3>Auto sync</h3><input id="sUrl" placeholder="Web app URL (ends in /exec)"><div class="row" style="margin-top:6px"><input id="sKey" type="password" placeholder="Secret key"><button id="sSave">Save</button></div><button id="sNow">Sync now</button><p id="sState">Not set up.</p></section>
 </div>
 <div id="tx" hidden><section><h3>All transactions</h3><input id="find" type="search" placeholder="Search item, customer, phone, note, amount">
@@ -535,11 +535,24 @@ function seller(){return cfg('lunaa_seller')}
 $('who').value=seller();$('who').onchange=()=>localStorage.setItem('lunaa_seller',$('who').value.trim());
 $('tSet').onclick=()=>tab('set');
 
-const lock=()=>{if(cfg('lunaa_pin')){$('lock').hidden=false;$('pin').value=''}};lock();
+const lock=()=>{if(cfg('lunaa_pin')){$('lock').hidden=false;$('pin').value='';$('bioUnlock').hidden=!cfg('lunaa_bio')}};lock();
+const rand=()=>crypto.getRandomValues(new Uint8Array(32));
+const bioLabel=()=>$('bioOn').textContent=cfg('lunaa_bio')?'Turn off fingerprint':'Turn on fingerprint';bioLabel();
+$('bioOn').onclick=async()=>{
+ if(cfg('lunaa_bio')){localStorage.removeItem('lunaa_bio');return bioLabel()}
+ if(!cfg('lunaa_pin'))return alert('Set a PIN first. It is the backup if fingerprint fails.');
+ try{const c=await navigator.credentials.create({publicKey:{challenge:rand(),rp:{name:'Lunaa'},user:{id:rand(),name:'lunaa',displayName:'Lunaa Billing'},pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required'},timeout:60000}});
+  localStorage.setItem('lunaa_bio',btoa(String.fromCharCode(...new Uint8Array(c.rawId))));bioLabel();alert('Fingerprint unlock is on.')}
+ catch(x){alert('Could not turn on fingerprint. Check that a screen lock and fingerprint are set up on this phone.')}
+};
+$('bioUnlock').onclick=async()=>{
+ try{await navigator.credentials.get({publicKey:{challenge:rand(),allowCredentials:[{type:'public-key',id:Uint8Array.from(atob(cfg('lunaa_bio')),c=>c.charCodeAt(0))}],userVerification:'required',timeout:60000}});$('lock').hidden=true;$('pinMsg').textContent=''}
+ catch(x){$('pinMsg').textContent='Fingerprint not accepted. Use your PIN.'}
+};
 let away=0;
 $('pin').oninput=()=>{const p=cfg('lunaa_pin');if($('pin').value===p){$('lock').hidden=true;$('pinMsg').textContent=''}else if($('pin').value.length>=p.length){$('pinMsg').textContent='Wrong PIN';$('pin').value=''}};
 $('pinSave').onclick=()=>{const p=$('newPin').value;if(!/^\d{4,6}$/.test(p))return alert('Use 4 to 6 digits.');localStorage.setItem('lunaa_pin',p);$('newPin').value='';alert('PIN set.')};
-$('pinOff').onclick=()=>{if(confirm('Remove the PIN?'))localStorage.removeItem('lunaa_pin')};
+$('pinOff').onclick=()=>{if(confirm('Remove the PIN?')){localStorage.removeItem('lunaa_pin');localStorage.removeItem('lunaa_bio');bioLabel()}};
 
 $('close').onclick=()=>{
  const t=today(), a=sales.filter(s=>s.date===t), e=expenses.filter(s=>s.date===t), sum=(l,k)=>r(l.reduce((v,x)=>v+x[k],0)), by={};
@@ -557,8 +570,10 @@ $('closeOk').onclick=()=>{
 let busy=false,again=false,timer,merging=false;
 const say=t=>{$('sState').textContent=t};
 async function call(action,data){
- const res=await fetch(cfg('lunaa_url'),{method:'POST',body:JSON.stringify({key:cfg('lunaa_key'),action,data})}), j=await res.json();
- if(!j.ok)throw new Error('key');return j.data;
+ let res,j;
+ try{res=await fetch(cfg('lunaa_url'),{method:'POST',body:JSON.stringify({key:cfg('lunaa_key'),action,data})})}catch(x){throw new Error('Cannot reach the script. Check internet, and that access is set to Anyone.')}
+ try{j=await res.json()}catch(x){throw new Error('The script sent an error page (code '+res.status+'). Check the URL, authorise the script and deploy a new version.')}
+ if(!j.ok)throw new Error('Wrong secret key. It must match the KEY line in the deployed script.');return j.data;
 }
 async function sync(){
  if(!cfg('lunaa_url'))return;
@@ -571,7 +586,7 @@ async function sync(){
   await call('put',JSON.stringify(d));
   document.querySelectorAll('.line select').forEach(x=>x.innerHTML=options(x.value));quick();report();money();bookings();
   say('Last synced '+new Date().toLocaleString('en-IN'));
- }catch(x){say('Not synced. Check internet, URL and key.')}
+ }catch(x){say('Not synced. '+x.message)}
  busy=false;if(again){again=false;sync()}
 }
 window.queueSync=()=>{if(merging)return;clearTimeout(timer);timer=setTimeout(sync,2000)};
