@@ -535,7 +535,7 @@ function seller(){return cfg('lunaa_seller')}
 $('who').value=seller();$('who').onchange=()=>localStorage.setItem('lunaa_seller',$('who').value.trim());
 $('tSet').onclick=()=>tab('set');
 
-const lock=()=>{if(cfg('lunaa_pin')){$('lock').hidden=false;$('pin').value='';$('bioUnlock').hidden=!cfg('lunaa_bio')}};lock();
+const lock=()=>{if(cfg('lunaa_pin')){$('lock').hidden=false;$('pin').value='';$('bioUnlock').hidden=!cfg('lunaa_bio');if(cfg('lunaa_bio'))setTimeout(()=>$('bioUnlock').click(),300)}};lock();
 const rand=()=>crypto.getRandomValues(new Uint8Array(32));
 const bioLabel=()=>$('bioOn').textContent=cfg('lunaa_bio')?'Turn off fingerprint':'Turn on fingerprint';bioLabel();
 $('bioOn').onclick=async()=>{
